@@ -1,0 +1,10 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "Landscape Survey",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [
+    { "Name": "LandscapeSurvey", "Type": "Runtime", "LoadingPhase": "Default" }
+  ]
+}
