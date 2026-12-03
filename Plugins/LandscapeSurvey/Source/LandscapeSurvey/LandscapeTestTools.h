@@ -8,6 +8,7 @@
 
 class UCameraComponent;
 class UHierarchicalInstancedStaticMeshComponent;
+class ULandscapeCameraSettingsWidget;
 
 UCLASS()
 class LANDSCAPESURVEY_API ALandscapeScatterBatch : public AActor
@@ -50,10 +51,12 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    void SetSettingsMenuOpen(bool bOpen);
 
 private:
     void Faster();
     void Slower();
+    void ToggleSettingsMenu();
     void GroundView();
     void AerialView();
     void SetSurveyPose(const FVector& Position, const FRotator& Rotation);
@@ -61,7 +64,11 @@ private:
 
     UPROPERTY()
     TObjectPtr<UCameraComponent> Camera;
-    float Speed = 1250.0f;
+    UPROPERTY(Transient)
+    TObjectPtr<ULandscapeCameraSettingsWidget> SettingsMenu;
+    float Speed = 2500.0f;
+    FVector SmoothedVelocity = FVector::ZeroVector;
+    bool bSettingsMenuOpen = false;
     bool Benchmark = false;
     double StageStart = 0.0;
     double PreviousBenchmarkFrame = 0.0;
@@ -75,4 +82,5 @@ class LANDSCAPESURVEY_API ALandscapeSurveyGameMode : public AGameModeBase
     GENERATED_BODY()
 public:
     ALandscapeSurveyGameMode();
+    virtual void BeginPlay() override;
 };

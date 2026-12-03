@@ -5,6 +5,7 @@ Open `/Game/LandscapeTest` in UE5Sandbox and choose Play or launch the map as a 
 - WASD moves the survey camera. Mouse looks around.
 - Q and E descend and ascend. The mouse wheel changes speed and Shift accelerates.
 - F1 returns to the ground viewpoint. F2 jumps to the aerial viewpoint.
+- F3 or Esc opens camera settings; use the slider or Left/Right arrows to change movement sensitivity from 25% to 300%. The value is applied and saved immediately; Esc closes the panel.
 
 The 2 km × 2 km Landscape uses a deterministic heightfield. Run the initial generation, then prepare the scanned grass and backdrop in Blender and run the refinement with `RunLandscapeGeneration.ps1 -ScriptName upgrade_landscape_grass.py`. Run `optimize_landscape_foliage.py` in the editor after regenerating the level to restore the configured foliage LODs and culling distances. `Tools/create_landscape_test.py` generates the map, materials and spatially grouped foliage in the Unreal Python commandlet. `Tools/prepare_landscape_assets.py` prepares the source models with Blender. The `LandscapeSurvey` plugin provides native landscape import, instanced placement, the survey camera and the optional `-LandscapeBench` benchmark.
 
@@ -15,6 +16,7 @@ The 2 km × 2 km Landscape uses a deterministic heightfield. Run the initial gen
 - Meadow grass uses two models by Rico Cilliers and Rob Tuytel with 1K textures, CC0. [Grass Medium 01](https://polyhaven.com/a/grass_medium_01) · [Grass Medium 02](https://polyhaven.com/a/grass_medium_02)
 - Wildflowers are generated with Blender. The distant hills form the backdrop outside the playable Landscape.
 - Volumetric clouds use the volumetric cloud material included with Unreal Engine.
+- The 300 idle infantry placeholders use Epic's mannequin and `ThirdPersonIdle` assets installed with Unreal Engine 5.8. They remain subject to the Unreal Engine EULA.
 
 ## Performance verification
 

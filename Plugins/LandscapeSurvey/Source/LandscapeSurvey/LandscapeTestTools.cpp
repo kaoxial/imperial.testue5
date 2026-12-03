@@ -1,14 +1,19 @@
 #include "LandscapeTestTools.h"
+#include "CameraSettingsWidget.h"
+#include "ImperialCameraSettings.h"
+#include "InfantryRegiment.h"
 #include "Camera/CameraComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Blueprint/UserWidget.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "Landscape.h"
 #include "LandscapeEditTypes.h"
+#include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -17,6 +22,16 @@
 #include "Slate/SceneViewport.h"
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
+
+static FCollisionQueryParams MakeLandscapeTraceParams(const UWorld* World)
+{
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(SurveyLandscapeGround), true);
+    for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+    {
+        if (!ActorIt->IsA<ALandscape>()) Params.AddIgnoredActor(*ActorIt);
+    }
+    return Params;
+}
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -121,12 +136,43 @@ void ALandscapeSurveyPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Super::SetupPlayerInputComponent(Input);
     Input->BindKey(EKeys::F1, IE_Pressed, this, &ALandscapeSurveyPawn::GroundView);
     Input->BindKey(EKeys::F2, IE_Pressed, this, &ALandscapeSurveyPawn::AerialView);
+    Input->BindKey(EKeys::F3, IE_Pressed, this, &ALandscapeSurveyPawn::ToggleSettingsMenu);
+    Input->BindKey(EKeys::Escape, IE_Pressed, this, &ALandscapeSurveyPawn::ToggleSettingsMenu);
     Input->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ALandscapeSurveyPawn::Faster);
     Input->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ALandscapeSurveyPawn::Slower);
 }
 
 void ALandscapeSurveyPawn::Faster() { Speed = FMath::Min(Speed * 1.5f, 45000.0f); }
 void ALandscapeSurveyPawn::Slower() { Speed = FMath::Max(Speed / 1.5f, 90.0f); }
+
+void ALandscapeSurveyPawn::ToggleSettingsMenu()
+{
+    APlayerController* PC = Cast<APlayerController>(Controller);
+    if (!PC) return;
+
+    if (bSettingsMenuOpen)
+    {
+        if (SettingsMenu) SettingsMenu->CloseMenu();
+        return;
+    }
+
+    SettingsMenu = CreateWidget<ULandscapeCameraSettingsWidget>(PC, ULandscapeCameraSettingsWidget::StaticClass());
+    if (!SettingsMenu) return;
+    SettingsMenu->AddToViewport(100);
+    FInputModeGameAndUI InputMode;
+    InputMode.SetWidgetToFocus(SettingsMenu->TakeWidget());
+    InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    PC->SetInputMode(InputMode);
+    PC->bShowMouseCursor = true;
+    bSettingsMenuOpen = true;
+    SmoothedVelocity = FVector::ZeroVector;
+}
+
+void ALandscapeSurveyPawn::SetSettingsMenuOpen(bool bOpen)
+{
+    bSettingsMenuOpen = bOpen;
+    if (!bOpen) SettingsMenu = nullptr;
+}
 
 void ALandscapeSurveyPawn::SetSurveyPose(const FVector& Position, const FRotator& Rotation)
 {
@@ -139,19 +185,28 @@ void ALandscapeSurveyPawn::SetSurveyPose(const FVector& Position, const FRotator
 
 void ALandscapeSurveyPawn::GroundView()
 {
-    FVector Position(-56000, -20320, 310);
+    FVector Position(0, -22000, 310);
     FHitResult Ground;
     if (GetWorld()->LineTraceSingleByChannel(Ground, FVector(Position.X, Position.Y, 120000),
-                                            FVector(Position.X, Position.Y, -15000), ECC_Visibility))
+                                            FVector(Position.X, Position.Y, -15000), ECC_Visibility,
+                                            MakeLandscapeTraceParams(GetWorld())))
     {
-        Position.Z = Ground.Location.Z + 173.0;
+        Position.Z = Ground.Location.Z + 2000.0;
     }
-    SetSurveyPose(Position, FRotator(-1.6, 40.0, 0));
+    SetSurveyPose(Position, FRotator(-4.0, 90.0, 0));
 }
 
 void ALandscapeSurveyPawn::AerialView()
 {
-    SetSurveyPose(FVector(-63800, -48700, 31800), FRotator(-17.5, 48.0, 0));
+    FVector Position(0, -30000, 10000);
+    FHitResult Ground;
+    if (GetWorld()->LineTraceSingleByChannel(Ground, FVector(Position.X, Position.Y, 120000),
+                                            FVector(Position.X, Position.Y, -15000), ECC_Visibility,
+                                            MakeLandscapeTraceParams(GetWorld())))
+    {
+        Position.Z = Ground.Location.Z + 10000.0;
+    }
+    SetSurveyPose(Position, FRotator(-18.0, 90.0, 0));
 }
 
 void ALandscapeSurveyPawn::Tick(float DeltaSeconds)
@@ -162,6 +217,7 @@ void ALandscapeSurveyPawn::Tick(float DeltaSeconds)
         TickBenchmark();
         return;
     }
+    if (bSettingsMenuOpen) return;
     APlayerController* PC = Cast<APlayerController>(Controller);
     if (!PC)
     {
@@ -182,11 +238,16 @@ void ALandscapeSurveyPawn::Tick(float DeltaSeconds)
     FVector Direction = GetActorForwardVector() * Axis(EKeys::W, EKeys::S)
                       + GetActorRightVector() * Axis(EKeys::D, EKeys::A)
                       + FVector::UpVector * Axis(EKeys::E, EKeys::Q);
-    FVector Next = GetActorLocation() + Direction.GetClampedToMaxSize(1.0) * Speed * DeltaSeconds
-        * (PC->IsInputKeyDown(EKeys::LeftShift) ? 3.0f : 1.0f);
+    const UImperialCameraSettings* UserSettings = Cast<UImperialCameraSettings>(UGameUserSettings::GetGameUserSettings());
+    const float SensitivityScale = UserSettings ? UserSettings->GetCameraMoveSensitivityPercent() / 100.0f : 1.0f;
+    const float SprintScale = PC->IsInputKeyDown(EKeys::LeftShift) ? 3.0f : 1.0f;
+    const FVector DesiredVelocity = Direction.GetClampedToMaxSize(1.0f) * Speed * SensitivityScale * SprintScale;
+    SmoothedVelocity = FMath::VInterpTo(SmoothedVelocity, DesiredVelocity, DeltaSeconds, 8.0f);
+    FVector Next = GetActorLocation() + SmoothedVelocity * DeltaSeconds;
     FHitResult Ground;
     if (GetWorld()->LineTraceSingleByChannel(Ground, FVector(Next.X, Next.Y, 120000),
-                                            FVector(Next.X, Next.Y, -15000), ECC_Visibility))
+                                            FVector(Next.X, Next.Y, -15000), ECC_Visibility,
+                                            MakeLandscapeTraceParams(GetWorld())))
     {
         Next.Z = FMath::Max(Next.Z, Ground.Location.Z + 120.0);
     }
@@ -281,4 +342,25 @@ void ALandscapeSurveyPawn::TickBenchmark()
 ALandscapeSurveyGameMode::ALandscapeSurveyGameMode()
 {
     DefaultPawnClass = ALandscapeSurveyPawn::StaticClass();
+}
+
+void ALandscapeSurveyGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!GetWorld() || !GetWorld()->GetMapName().Contains(TEXT("LandscapeTest"), ESearchCase::IgnoreCase)) return;
+
+    const FTransform FirstTransform(FRotator(0.0f, 0.0f, 0.0f), FVector(-7000.0f, 0.0f, 0.0f));
+    if (AInfantryRegiment* First = GetWorld()->SpawnActorDeferred<AInfantryRegiment>(
+        AInfantryRegiment::StaticClass(), FirstTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+    {
+        First->SetRegimentName(FText::FromString(TEXT("Первый пехотный полк")));
+        First->FinishSpawning(FirstTransform);
+    }
+    const FTransform SecondTransform(FRotator(0.0f, 180.0f, 0.0f), FVector(7000.0f, 0.0f, 0.0f));
+    if (AInfantryRegiment* Second = GetWorld()->SpawnActorDeferred<AInfantryRegiment>(
+        AInfantryRegiment::StaticClass(), SecondTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+    {
+        Second->SetRegimentName(FText::FromString(TEXT("Второй пехотный полк")));
+        Second->FinishSpawning(SecondTransform);
+    }
 }
